@@ -12,11 +12,24 @@ fn kind_round_trips() {
     assert_eq!(Error::Signature("x".into()).kind(), ErrorKind::Signature);
     assert_eq!(
         Error::DiscordApi {
-            status: 429,
-            body: "rate limited".into()
+            status: 404,
+            code: Some(10003),
+            message: Some("Unknown Channel".into()),
         }
         .kind(),
         ErrorKind::DiscordApi
+    );
+    assert_eq!(
+        Error::RateLimited {
+            retry_after: None,
+            global: false
+        }
+        .kind(),
+        ErrorKind::RateLimited
+    );
+    assert_eq!(
+        Error::OutcomeUnknown { operation: "x" }.kind(),
+        ErrorKind::OutcomeUnknown
     );
     assert_eq!(Error::Gateway("x".into()).kind(), ErrorKind::Gateway);
     assert_eq!(
@@ -33,6 +46,25 @@ fn status_codes_match_documented_mapping() {
     assert_eq!(Error::MissingRuntime.status_code(), 503);
     assert_eq!(Error::Config("x".into()).status_code(), 500);
     assert_eq!(Error::Gateway("x".into()).status_code(), 500);
+    assert_eq!(Error::OutcomeUnknown { operation: "x" }.status_code(), 500);
+    let limited = Error::RateLimited {
+        retry_after: Some(std::time::Duration::from_secs(1)),
+        global: true,
+    };
+    assert_eq!(limited.status_code(), 503);
+    let debug = format!("{:?}", limited.to_autumn_error());
+    assert!(debug.contains("rate limited"), "unexpected: {debug}");
+}
+
+#[test]
+fn api_error_display_has_no_message() {
+    let err = Error::DiscordApi {
+        status: 400,
+        code: None,
+        message: Some("echoed <input>".into()),
+    };
+    let text = err.to_string();
+    assert_eq!(text, "discord api error: status 400, code none");
 }
 
 #[test]
