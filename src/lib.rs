@@ -55,11 +55,12 @@ pub mod gateway;
 pub mod health;
 pub mod interactions;
 pub mod plugin;
+pub mod policy;
 pub mod types;
 pub mod verify;
 
 // ── Re-exports ─────────────────────────────────────────────────────
-pub use client::{API_BASE, ApplicationInfo, DiscordClient};
+pub use client::{API_BASE, ApplicationInfo, DiscordClient, Nonce, RetryPolicy};
 pub use commands::{Command, CommandContext, CommandHandler, CommandRegistry, IntoCommandHandler};
 pub use config::DiscordConfig;
 pub use error::{Error, ErrorKind, Result};

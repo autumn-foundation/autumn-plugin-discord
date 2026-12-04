@@ -14,13 +14,20 @@
 
 use std::path::PathBuf;
 
+use std::time::Duration;
+
+use crate::client::RetryPolicy;
 use crate::error::{Error, Result};
+use crate::policy::MAX_ATTEMPTS;
 
 /// Name of the environment variable that carries the bot token.
 pub const BOT_TOKEN_ENV_VAR: &str = "DISCORD_BOT_TOKEN";
 
 /// Name of the `autumn.toml` section this plugin reads.
 pub const CONFIG_SECTION: &str = "discord";
+
+/// Largest `retry.initial_backoff_ms` and `retry.max_wait_ms`: 10 minutes.
+pub const MAX_RETRY_WAIT_MS: u64 = 600_000;
 
 /// Layered configuration for the Discord plugin.
 ///
@@ -33,6 +40,9 @@ pub struct DiscordConfig {
     pub application_id: String,
     /// The application public key, as hex (64 chars, 32 bytes).
     pub public_key: String,
+    /// How the REST client retries. From `[discord.retry]`. See
+    /// [`RetryPolicy`].
+    pub retry: RetryPolicy,
     /// The bot token. Set only from `DISCORD_BOT_TOKEN`; never from the file.
     bot_token: Option<String>,
 }
@@ -42,6 +52,7 @@ impl std::fmt::Debug for DiscordConfig {
         f.debug_struct("DiscordConfig")
             .field("application_id", &self.application_id)
             .field("public_key", &self.public_key)
+            .field("retry", &self.retry)
             .field("bot_token", &self.bot_token.as_ref().map(|_| "<redacted>"))
             .finish_non_exhaustive()
     }
@@ -73,12 +84,7 @@ impl DiscordConfig {
     pub fn load() -> Result<Self> {
         let mut config = Self::new();
         if let Some(table) = read_section_table()? {
-            if let Some(value) = table.get("application_id").and_then(|v| v.as_str()) {
-                value.clone_into(&mut config.application_id);
-            }
-            if let Some(value) = table.get("public_key").and_then(|v| v.as_str()) {
-                value.clone_into(&mut config.public_key);
-            }
+            config.apply_table(&table)?;
         }
         if let Ok(token) = std::env::var(BOT_TOKEN_ENV_VAR)
             && !token.trim().is_empty()
@@ -86,6 +92,36 @@ impl DiscordConfig {
             config.bot_token = Some(token);
         }
         Ok(config)
+    }
+
+    /// Read the values of a parsed `[discord]` table.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Config`] for a `[discord.retry]` value that has the
+    /// wrong type or is out of range.
+    pub fn apply_table(&mut self, table: &toml::Table) -> Result<()> {
+        if let Some(value) = table.get("application_id").and_then(|v| v.as_str()) {
+            value.clone_into(&mut self.application_id);
+        }
+        if let Some(value) = table.get("public_key").and_then(|v| v.as_str()) {
+            value.clone_into(&mut self.public_key);
+        }
+        if let Some(retry) = table.get("retry") {
+            let retry = retry
+                .as_table()
+                .ok_or_else(|| Error::Config("discord.retry must be a table".to_owned()))?;
+            if let Some(n) = int(retry, "max_attempts", 1, u64::from(MAX_ATTEMPTS))? {
+                self.retry.max_attempts = u32::try_from(n).unwrap_or(MAX_ATTEMPTS);
+            }
+            if let Some(ms) = int(retry, "initial_backoff_ms", 0, MAX_RETRY_WAIT_MS)? {
+                self.retry.initial_backoff = Duration::from_millis(ms);
+            }
+            if let Some(ms) = int(retry, "max_wait_ms", 0, MAX_RETRY_WAIT_MS)? {
+                self.retry.max_wait = Duration::from_millis(ms);
+            }
+        }
+        Ok(())
     }
 
     /// Overlay non-empty builder values on top of this config.
@@ -97,6 +133,9 @@ impl DiscordConfig {
         }
         if !overrides.public_key.is_empty() {
             self.public_key.clone_from(&overrides.public_key);
+        }
+        if overrides.retry != RetryPolicy::default() {
+            self.retry = overrides.retry;
         }
         // The token travels only through the environment.
     }
@@ -146,6 +185,23 @@ impl DiscordConfig {
             ))),
         }
     }
+}
+
+/// Read the integer `key` of `[discord.retry]`, in `min..=max`.
+fn int(table: &toml::Table, key: &str, min: u64, max: u64) -> Result<Option<u64>> {
+    let Some(value) = table.get(key) else {
+        return Ok(None);
+    };
+    value
+        .as_integer()
+        .and_then(|n| u64::try_from(n).ok())
+        .filter(|n| (min..=max).contains(n))
+        .map(Some)
+        .ok_or_else(|| {
+            Error::Config(format!(
+                "discord.retry.{key} must be an integer from {min} to {max}"
+            ))
+        })
 }
 
 /// Locate `autumn.toml` (`AUTUMN_MANIFEST_DIR` first, then the CWD) and

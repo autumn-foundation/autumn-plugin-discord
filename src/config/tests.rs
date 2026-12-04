@@ -16,8 +16,80 @@ fn valid_config() -> DiscordConfig {
     DiscordConfig {
         application_id: "123456789012345678".into(),
         public_key: TEST_PUBLIC_KEY.into(),
+        retry: RetryPolicy::default(),
         bot_token: Some("token".into()),
     }
+}
+
+fn table(text: &str) -> toml::Table {
+    let file: toml::Table = toml::from_str(text).expect("test TOML parses");
+    file.get("discord")
+        .and_then(toml::Value::as_table)
+        .cloned()
+        .expect("has [discord]")
+}
+
+#[test]
+fn retry_table_sets_the_policy() {
+    let mut config = DiscordConfig::new();
+    config
+        .apply_table(&table(
+            "[discord]\napplication_id = \"1\"\n[discord.retry]\nmax_attempts = 5\ninitial_backoff_ms = 250\nmax_wait_ms = 10000\n",
+        ))
+        .expect("valid retry table");
+    assert_eq!(config.application_id, "1");
+    assert_eq!(
+        config.retry,
+        RetryPolicy::new(5, Duration::from_millis(250), Duration::from_secs(10))
+    );
+}
+
+#[test]
+fn retry_table_is_optional() {
+    let mut config = DiscordConfig::new();
+    config
+        .apply_table(&table("[discord]\npublic_key = \"ab\"\n"))
+        .expect("no retry table");
+    assert_eq!(config.retry, RetryPolicy::default());
+}
+
+#[test]
+fn retry_values_out_of_range_fail() {
+    for bad in [
+        "max_attempts = 0",
+        "max_attempts = 11",
+        "max_attempts = \"3\"",
+        "initial_backoff_ms = -1",
+        "max_wait_ms = 600001",
+    ] {
+        let mut config = DiscordConfig::new();
+        let err = config
+            .apply_table(&table(&format!("[discord.retry]\n{bad}\n")))
+            .expect_err(bad);
+        assert!(err.to_string().contains("discord.retry."), "{err}");
+    }
+    let mut config = DiscordConfig::new();
+    let err = config
+        .apply_table(&table("[discord]\nretry = 3\n"))
+        .expect_err("not a table");
+    assert!(err.to_string().contains("must be a table"), "{err}");
+}
+
+#[test]
+fn builder_retry_wins_over_the_file() {
+    let mut config = valid_config();
+    let mut overrides = DiscordConfig::new();
+    overrides.retry = RetryPolicy::none();
+    config.apply_overrides(&overrides);
+    assert_eq!(config.retry, RetryPolicy::none());
+    let mut config = valid_config();
+    config.retry = RetryPolicy::none();
+    config.apply_overrides(&DiscordConfig::new());
+    assert_eq!(
+        config.retry,
+        RetryPolicy::none(),
+        "a default override keeps the file value"
+    );
 }
 
 #[test]

@@ -178,8 +178,9 @@ fn build_runtime(
     let token = config
         .bot_token()
         .ok_or_else(|| Error::Config("DISCORD_BOT_TOKEN is not set".to_owned()))?;
-    let client =
-        DiscordClient::new(API_BASE, token)?.with_application_id(config.application_id.clone());
+    let client = DiscordClient::new(API_BASE, token)?
+        .with_application_id(config.application_id.clone())
+        .with_retry(config.retry);
 
     let mut registry = CommandRegistry::new();
     for command in commands {
