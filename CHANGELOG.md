@@ -5,6 +5,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The REST client retries under a verified policy (`policy::decide`,
+  proved in `verus/policy.rs`). A 429 retries after the `retry_after`
+  wait. A connect error retries with backoff. A 5xx or a lost reply
+  retries only for reads and idempotent writes.
+- `DiscordClient::create_message` with an optional `Nonce`. With a nonce,
+  the client sets `enforce_nonce` and can retry the create safely.
+- `RetryPolicy`, `DiscordClient::with_retry` and the `[discord.retry]`
+  config table.
+- `Error::RateLimited` (holds the wait and the global flag) and
+  `Error::OutcomeUnknown` (a create that Discord can have run).
+
+### Changed
+
+- **Breaking:** `Error::DiscordApi` holds `status`, `code` and `message`
+  in place of the raw `body`. `Display` shows the status and the code
+  only.
+- The client sends the bot token as `Authorization: Bot <token>`. It sent
+  `Bearer`, which Discord accepts only for OAuth tokens.
+- The client follows no redirect, and the base URL must be `https`
+  (plain `http` only for a loopback host).
+- `Error::Http` holds no URL: a follow-up URL holds the interaction
+  token.
+- `create_followup` rejects an interaction token with chars that a URL
+  path part cannot hold. Ids must be numeric snowflakes.
+
 ## [0.4.0] - 2026-11-20
 
 ### Changed
