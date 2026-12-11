@@ -10,6 +10,10 @@ keywords = ["autumn", "discord", "bot", "slash-commands", "plugin"]
 categories = ["web-programming"]
 exclude = [".github/", "docs/", "CLAUDE.md", "clippy.toml", "proptest-regressions/"]
 
+[workspace]
+# The xtask crate is the task runner. It is not published.
+members = [".", "xtask"]
+
 [features]
 # The gateway client needs a websocket transport with TLS.
 # It is on by default; disable it to drop tokio-tungstenite entirely.
